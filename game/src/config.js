@@ -1,128 +1,135 @@
-export const WIDTH = 1280;
-export const HEIGHT = 720;
-export const HZ = 60;
-export const MAX_FRAME = 0.25;
-export const ROUND_SECONDS = 90;
-export const TARGET = 12;
-export const RACK_SIZE = 8;
-export const RACK_COST = 5;
-export const WARNING_SECONDS = 15;
-export const LETTER_POINTS = 10;
-export const CHAIN_POINTS = 10;
-export const TIME_POINTS = 5;
-export const FIRE_CHAIN = 3;
-export const BANNER_SECONDS = 2.2;
-export const BANNER_FADE = 0.6;
-export const FLOAT_SECONDS = 1.2;
-export const BEST_KEY = 'wordforge.best';
-export const FONT = 'system-ui, sans-serif';
-
-export const rackLayout = { x: 89, y: 560, width: 112, height: 76, gap: 12, lift: 10 };
-export const dealLayout = { x: 1081, y: 560, width: 118, height: 76 };
-export const forgeLayout = { x: 100, y: 180, width: 800, height: 140 };
-export const journalLayout = { x: 984, y: 80, width: 280, height: 460 };
-
-export const colors = {
-  background: 'rgb(20, 18, 16)',
-  panel: 'rgb(34, 29, 24)',
-  border: 'rgb(74, 63, 48)',
-  text: 'rgb(242, 234, 217)',
-  muted: 'rgb(169, 154, 128)',
-  amber: 'rgb(255, 179, 71)',
-  good: 'rgb(143, 224, 138)',
-  bad: 'rgb(255, 107, 94)',
-  tile: 'rgb(46, 40, 34)',
-  tileBorder: 'rgb(107, 91, 69)',
-  fresh: 'rgb(58, 90, 58)',
-  forge: 'rgb(58, 47, 34)',
-  journal: 'rgb(203, 185, 143)',
+export const FIELD = { width: 1280, height: 720 };
+export const RULE = {
+  rate: 60,
+  seconds: 90,
+  goal: 12,
+  slots: 8,
+  dealCost: 5,
+  points: 10,
+  fire: 3,
+  bonus: 5,
+  notice: 132,
+  fade: 36,
+  fly: 72,
+  danger: 15,
+  frameCap: 250,
 };
 
-export const dictionary = `SUN LIGHT SUNLIGHT
-SUN FLOWER SUNFLOWER
-SUN RISE SUNRISE
-SUN SET SUNSET
-SUN BEAM SUNBEAM
-MOON LIGHT MOONLIGHT
-MOON BEAM MOONBEAM
-MOON WALK MOONWALK
-STAR FISH STARFISH
-STAR SHIP STARSHIP
-STAR LIGHT STARLIGHT
-STAR BURST STARBURST
-RAIN BOW RAINBOW
-RAIN FALL RAINFALL
-RAIN DROP RAINDROP
-WATER FALL WATERFALL
-WATER WAY WATERWAY
-FOOT BALL FOOTBALL
-BASE BALL BASEBALL
-BASKET BALL BASKETBALL
-TOOTH BRUSH TOOTHBRUSH
-TOOTH PASTE TOOTHPASTE
-KEY BOARD KEYBOARD
-BLACK BOARD BLACKBOARD
-WHITE BOARD WHITEBOARD
-BOOK SHELF BOOKSHELF
-BOOK CASE BOOKCASE
-BED ROOM BEDROOM
-BATH ROOM BATHROOM
-CLASS ROOM CLASSROOM
-CUP CAKE CUPCAKE
-CUP BOARD CUPBOARD
-JELLY FISH JELLYFISH
-SEA SHELL SEASHELL
-SEA SHORE SEASHORE
-SEA GULL SEAGULL
-FIRE FLY FIREFLY
-FIRE WORK FIREWORK
-BUTTER FLY BUTTERFLY
-DRAGON FLY DRAGONFLY
-HONEY BEE HONEYBEE
-LADY BUG LADYBUG
-POP CORN POPCORN
-PAN CAKE PANCAKE
-LIGHT HOUSE LIGHTHOUSE
-HEAD PHONES HEADPHONES
-HOME WORK HOMEWORK
-WEEK END WEEKEND
-WEEK DAY WEEKDAY
-AFTER NOON AFTERNOON
-MID NIGHT MIDNIGHT
-SOME THING SOMETHING
-NO THING NOTHING
-ANY ONE ANYONE
-EVERY BODY EVERYBODY
-PLAY GROUND PLAYGROUND
-SAND BOX SANDBOX
-ICE BOX ICEBOX
-MAIL BOX MAILBOX
-SIDE WALK SIDEWALK
-CROSS WALK CROSSWALK
-SKY WALK SKYWALK
-DRIVE WAY DRIVEWAY
-DOOR BELL DOORBELL
-NEWS PAPER NEWSPAPER
-SCHOOL YARD SCHOOLYARD
-WORK SHOP WORKSHOP
-HAND SHAKE HANDSHAKE
-HAND BAG HANDBAG
-FINGER PRINT FINGERPRINT
-EYE BROW EYEBROW
-EYE LASH EYELASH
-BACK BONE BACKBONE
-BACK PACK BACKPACK
-WISH BONE WISHBONE
-CHECK POINT CHECKPOINT
-LAND MARK LANDMARK
-PASS PORT PASSPORT
-SUIT CASE SUITCASE
-FLASH LIGHT FLASHLIGHT
-SPOT LIGHT SPOTLIGHT
-HORSE POWER HORSEPOWER
-EARTH QUAKE EARTHQUAKE
-THUNDER STORM THUNDERSTORM
-SNOW MAN SNOWMAN
-SNOW FLAKE SNOWFLAKE
-SNOW BALL SNOWBALL
-ICE BERG ICEBERG`.split('\n').map(row => row.split(' '));
+export const BEST_KEY = 'wordforge.best';
+export const FONT = 'system-ui, sans-serif';
+export const COLOR = {
+  background: '#141210', panel: '#221d18', border: '#4a3f30',
+  text: '#f2ead9', muted: '#a99a80', amber: '#ffb347',
+  good: '#8fe08a', bad: '#ff6b5e', tile: '#2e2822',
+  tileBorder: '#6b5b45', fresh: '#3a5a3a', forge: '#3a2f22',
+  log: '#cbb98f',
+};
+
+export const BOARD = {
+  hud: 64, progress: 6,
+  forge: { x: 100, y: 180, w: 800, h: 140 },
+  socket: { w: 190, h: 96 },
+  journal: { x: 984, y: 80, w: 280, h: 460 },
+  rack: { x: 79, y: 560, w: 112, h: 76, gap: 12, lift: 10 },
+  deal: { x: 1071, y: 560, w: 118, h: 76 },
+  modalWidth: 700,
+};
+
+export const EXAMPLE = 'SUN + LIGHT = SUNLIGHT   ·   LIGHT + SUN = no word';
+export const INSTRUCTIONS = [
+  'Two word parts go into the forge. One real word comes out.',
+  'Click two tiles — or press 1–8 — to fuse them.',
+  EXAMPLE + '   ·   Order matters.',
+  'Longer words pay more; a miss breaks your chain.',
+  'No pair in sight? Press N (or NEW RACK) for fresh parts, minus 5 seconds.',
+  'Forge 12 words in 90 seconds to win the round.',
+];
+
+export const WORDS = `SUN LIGHT
+SUN FLOWER
+SUN RISE
+SUN SET
+SUN BEAM
+MOON LIGHT
+MOON BEAM
+MOON WALK
+STAR FISH
+STAR SHIP
+STAR LIGHT
+STAR BURST
+RAIN BOW
+RAIN FALL
+RAIN DROP
+WATER FALL
+WATER WAY
+FOOT BALL
+BASE BALL
+BASKET BALL
+TOOTH BRUSH
+TOOTH PASTE
+KEY BOARD
+BLACK BOARD
+WHITE BOARD
+BOOK SHELF
+BOOK CASE
+BED ROOM
+BATH ROOM
+CLASS ROOM
+CUP CAKE
+CUP BOARD
+JELLY FISH
+SEA SHELL
+SEA SHORE
+SEA GULL
+FIRE FLY
+FIRE WORK
+BUTTER FLY
+DRAGON FLY
+HONEY BEE
+LADY BUG
+POP CORN
+PAN CAKE
+LIGHT HOUSE
+HEAD PHONES
+HOME WORK
+WEEK END
+WEEK DAY
+AFTER NOON
+MID NIGHT
+SOME THING
+NO THING
+ANY ONE
+EVERY BODY
+PLAY GROUND
+SAND BOX
+ICE BOX
+MAIL BOX
+SIDE WALK
+CROSS WALK
+SKY WALK
+DRIVE WAY
+DOOR BELL
+NEWS PAPER
+SCHOOL YARD
+WORK SHOP
+HAND SHAKE
+HAND BAG
+FINGER PRINT
+EYE BROW
+EYE LASH
+BACK BONE
+BACK PACK
+WISH BONE
+CHECK POINT
+LAND MARK
+PASS PORT
+SUIT CASE
+FLASH LIGHT
+SPOT LIGHT
+HORSE POWER
+EARTH QUAKE
+THUNDER STORM
+SNOW MAN
+SNOW FLAKE
+SNOW BALL
+ICE BERG`.split('\n').map(line => line.split(' '));

@@ -1,131 +1,117 @@
-import { BEST_KEY, HEIGHT, HZ, MAX_FRAME, WIDTH } from './config.js';
+import { BEST_KEY, FIELD, RULE } from './config.js';
 import { bindInput } from './input.js';
-import { draw } from './render.js';
-import { shotNames, stageShot } from './shots.js';
-import { chooseTile, clearSelection, createRound, redeal, stepRound } from './world.js';
+import { pageSeed } from './random.js';
+import { render } from './render.js';
+import { SHOTS, stageShot } from './shots.js';
+import { choose, clearSelection, createRound, redeal, tick } from './world.js';
 
-const canvas = document.querySelector('canvas');
-const status = document.querySelector('[role="status"]');
+const canvas = document.querySelector('#forge');
+const status = document.querySelector('#status');
 const context = canvas.getContext('2d');
 const query = new URLSearchParams(location.search);
-const seedText = query.get('seed');
-const fixedSeed = seedText !== null && /^[+-]?\d+$/.test(seedText)
-  ? Number(BigInt.asUintN(32, BigInt(seedText)))
-  : null;
+const seed = pageSeed(query.get('seed'));
 const shot = query.get('shot');
-
-function nextSeed() {
-  return fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
-}
+const isShot = SHOTS.includes(shot);
 
 function loadBest() {
   try {
-    const score = Number(localStorage.getItem(BEST_KEY));
-    return Number.isSafeInteger(score) && score >= 0 ? score : 0;
+    const best = Number(localStorage.getItem(BEST_KEY));
+    return Number.isSafeInteger(best) && best > 0 ? best : 0;
   } catch {
     return 0;
   }
 }
 
-let best = loadBest();
-let seed = nextSeed();
-let round = createRound(seed, best);
-let previous = null;
-let remainder = 0;
+let best = isShot ? 0 : loadBest();
+let world = isShot ? stageShot(shot, seed) : createRound(seed, best);
+let lastFrame;
+let accumulated = 0;
+const step = 1000 / RULE.rate;
 
-function viewport() {
-  const scale = Math.min(canvas.clientWidth / WIDTH, canvas.clientHeight / HEIGHT);
-  return {
-    scale,
-    x: (canvas.clientWidth - WIDTH * scale) / 2,
-    y: (canvas.clientHeight - HEIGHT * scale) / 2,
-  };
+function draw() {
+  context.setTransform(canvas.width / FIELD.width, 0, 0, canvas.height / FIELD.height, 0, 0);
+  render(context, world, isShot && shot === 'start');
 }
 
-function paint() {
-  const ratio = window.devicePixelRatio || 1;
-  const width = Math.round(canvas.clientWidth * ratio);
-  const height = Math.round(canvas.clientHeight * ratio);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-  const { x, y, scale } = viewport();
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.clearRect(0, 0, width, height);
-  context.setTransform(scale * ratio, 0, 0, scale * ratio, x * ratio, y * ratio);
-  draw(context, round);
+function fit() {
+  const scale = Math.min(innerWidth / FIELD.width, innerHeight / FIELD.height);
+  const width = FIELD.width * scale;
+  const height = FIELD.height * scale;
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+  canvas.width = Math.max(1, Math.round(width * devicePixelRatio));
+  canvas.height = Math.max(1, Math.round(height * devicePixelRatio));
+  draw();
 }
 
-function publish(oldScreen, oldBanner) {
-  if (round.best > best) {
-    best = round.best;
-    try { localStorage.setItem(BEST_KEY, String(best)); } catch { /* Storage is optional. */ }
-  }
+const screenMessage = {
+  title: 'Wordforge. Forge 12 words in 90 seconds. Press Space to play.',
+  play: 'Forge open. Choose two tiles in order, using keys 1 through 8.',
+  paused: 'Paused. Press P to resume.',
+  time: 'Time is up. Press Space to play again.',
+  win: 'Round complete. Press Space to forge again.',
+};
 
-  if (round.screen !== oldScreen) {
-    const messages = {
-      title: 'Wordforge. Press Space or click to play.',
-      play: oldScreen === 'pause' ? 'Round resumed.' : 'Round started. Forge 12 words in 90 seconds.',
-      pause: 'Paused. Press P to resume.',
-      timeout: 'Time is up. ' + round.log.length + ' words forged. Score ' + round.score + '.',
-      win: 'Round complete. 12 words forged. Score ' + round.score + '.',
-    };
-    const forge = oldBanner !== round.banner && round.screen === 'win' ? round.log[0].word + '. ' : '';
-    status.textContent = forge + messages[round.screen];
-  } else if (round.banner && round.banner !== oldBanner) {
-    status.textContent = round.banner.title + '. ' + round.banner.detail;
+function report(previousScreen, previousNotice) {
+  if (world.best > best) {
+    best = world.best;
+    try { localStorage.setItem(BEST_KEY, String(best)); } catch { /* Storage can be unavailable. */ }
   }
+  const messages = [];
+  const latest = world.notice;
+  if (latest && latest !== previousNotice) messages.push(latest.title + '. ' + latest.detail);
+  if (world.screen !== previousScreen) messages.push(screenMessage[world.screen]);
+  if (messages.length) status.textContent = messages.join(' ');
 }
 
-function dispatch(action) {
-  const oldScreen = round.screen;
-  const oldBanner = round.banner;
-  if (action.type === 'start' && ['title', 'win', 'timeout'].includes(round.screen)) {
-    if (round.screen !== 'title') seed = nextSeed();
-    round = createRound(seed, best, 'play');
-    previous = null;
-    remainder = 0;
-  } else if (action.type === 'pause' && ['play', 'pause'].includes(round.screen)) {
-    round.screen = round.screen === 'play' ? 'pause' : 'play';
-    previous = null;
-  } else if (action.type === 'hide' && round.screen === 'play') {
-    round.screen = 'pause';
-    previous = null;
-  } else if (round.screen === 'play') {
-    if (action.type === 'tile') chooseTile(round, action.index);
-    if (action.type === 'deal') redeal(round);
-    if (action.type === 'clear') clearSelection(round);
+function act(command, slot) {
+  const previous = world.screen;
+  const notice = world.notice;
+  if (command === 'start' && ['title', 'time', 'win'].includes(previous)) {
+    const roundSeed = previous === 'title' || query.has('seed') ? seed : pageSeed(null);
+    world = createRound(roundSeed, best, 'play');
+  } else if (command === 'pause' && ['play', 'paused'].includes(previous)) {
+    world.screen = previous === 'play' ? 'paused' : 'play';
+  } else if (command === 'tile') {
+    choose(world, slot);
+  } else if (command === 'clear') {
+    clearSelection(world);
+  } else if (command === 'deal') {
+    redeal(world);
   }
-  publish(oldScreen, oldBanner);
-  paint();
+  if (previous !== world.screen) {
+    lastFrame = undefined;
+    accumulated = 0;
+  }
+  report(previous, notice);
+  draw();
 }
 
 function frame(now) {
-  const previousScreen = round.screen;
-  const previousBanner = round.banner;
-  if (previous !== null && round.screen === 'play') {
-    remainder += Math.min((now - previous) / 1000, MAX_FRAME) * HZ;
-    const steps = Math.floor(remainder);
-    remainder -= steps;
-    for (let step = 0; step < steps && round.screen === 'play'; step++) stepRound(round);
+  const before = world.screen;
+  const notice = world.notice;
+  if (before === 'play' && lastFrame !== undefined) {
+    accumulated += Math.min(RULE.frameCap, now - lastFrame);
+    while (accumulated + 1e-7 >= step && world.screen === 'play') {
+      tick(world);
+      accumulated -= step;
+    }
   }
-  previous = now;
-  if (round.screen !== previousScreen) publish(previousScreen, previousBanner);
-  paint();
+  lastFrame = now;
+  report(before, notice);
+  draw();
   requestAnimationFrame(frame);
 }
 
-if (shotNames.includes(shot)) {
-  round = stageShot(shot, seed);
-  paint();
+fit();
+window.addEventListener('resize', fit);
+if (isShot) {
   requestAnimationFrame(() => {
-    paint();
+    draw();
     window.shotReady = true;
   });
 } else {
-  bindInput(canvas, () => round, viewport, dispatch);
-  publish(null, null);
+  status.textContent = screenMessage.title;
+  bindInput(canvas, () => world, act);
   requestAnimationFrame(frame);
 }
-window.addEventListener('resize', paint);

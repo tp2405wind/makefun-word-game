@@ -1,145 +1,138 @@
-import {
-  BANNER_SECONDS, CHAIN_POINTS, dictionary, FLOAT_SECONDS, HZ, LETTER_POINTS,
-  RACK_COST, RACK_SIZE, ROUND_SECONDS, TARGET, TIME_POINTS,
-} from './config.js';
+import { RULE, WORDS } from './config.js';
 import { mulberry32, shuffle } from './random.js';
 
-const wordByPair = new Map(dictionary.map(([first, second, word]) => [first + ' ' + second, word]));
-const parts = dictionary.flatMap(([first, second]) => [first, second]);
+const compounds = new Map(WORDS.map(([left, right]) => [left + ' ' + right, left + right]));
+const parts = WORDS.flat();
+const stock = [...parts, ...parts];
 
 export function createRound(seed, best = 0, screen = 'title') {
-  const round = {
-    screen, best, score: 0, chain: 0, bestChain: 0, misses: 0,
-    ticks: ROUND_SECONDS * HZ, played: 0, selected: null, attempted: null,
-    banner: null, floats: [], bonus: 0, log: [], words: new Set(),
-    rack: [], bag: [], random: mulberry32(seed),
+  const world = {
+    seed, best, screen, random: mulberry32(seed), bag: [], rack: [],
+    ticks: RULE.seconds * RULE.rate, elapsed: 0, score: 0, chain: 0,
+    bestChain: 0, misses: 0, journal: [], forged: new Set(),
+    selected: null, lastPair: null, notice: null, flying: [],
   };
-  refillRack(round);
-  return round;
+  fillRack(world, false);
+  return world;
 }
 
-function drawTile(round) {
-  if (!round.bag.length) round.bag = shuffle([...parts, ...parts], round.random);
-  return { part: round.bag.pop(), fresh: true };
+function wordFor(world, first, second) {
+  return compounds.get(world.rack[first].part + ' ' + world.rack[second].part);
 }
 
-function availableWord(round, first, second) {
-  const word = wordByPair.get(first + ' ' + second);
-  return word && !round.words.has(word) ? word : null;
-}
-
-export function findPair(round) {
-  for (const [first, tile] of round.rack.entries()) {
-    for (const [second, next] of round.rack.entries()) {
-      if (first !== second && availableWord(round, tile.part, next.part)) return [first, second];
+export function availablePair(world) {
+  for (let first = 0; first < world.rack.length; first++) {
+    for (let second = 0; second < world.rack.length; second++) {
+      if (first === second) continue;
+      const word = wordFor(world, first, second);
+      if (word && !world.forged.has(word)) return [first, second];
     }
   }
   return null;
 }
 
-function refillRack(round) {
-  while (round.rack.length < RACK_SIZE) round.rack.push(drawTile(round));
-  if (findPair(round)) return;
-
-  for (const [slot, tile] of round.rack.entries()) {
-    const match = dictionary.find(([first, , word]) => first === tile.part && !round.words.has(word));
-    if (match) {
-      const replacement = (slot + RACK_SIZE - 1) % RACK_SIZE;
-      round.rack[replacement] = { part: match[1], fresh: true };
-      return;
-    }
-  }
-
-  // A rack can contain only suffixes. Give it a whole pair in that case.
-  const [first, second] = dictionary.find(([, , word]) => !round.words.has(word));
-  round.rack.splice(RACK_SIZE - 2, 2, { part: first, fresh: true }, { part: second, fresh: true });
+function drawPart(world, fresh) {
+  if (!world.bag.length) world.bag = shuffle([...stock], world.random);
+  return { part: world.bag.pop(), fresh };
 }
 
-function feedback(round, kind, title, detail) {
-  round.banner = { kind, title, detail, tick: round.played };
-}
+function fillRack(world, fresh = true) {
+  while (world.rack.length < RULE.slots) world.rack.push(drawPart(world, fresh));
+  if (availablePair(world)) return;
 
-function addScore(round, points) {
-  round.score += points;
-  round.best = Math.max(round.best, round.score);
-}
-
-export function clearSelection(round) {
-  round.selected = null;
-  round.attempted = null;
-}
-
-export function chooseTile(round, index) {
-  if (round.screen !== 'play' || !round.rack[index]) return;
-  if (round.selected === index) {
-    clearSelection(round);
-    return;
-  }
-  if (round.selected === null) {
-    round.selected = index;
-    round.attempted = null;
+  const possible = WORDS.filter(([left, right]) => !world.forged.has(left + right));
+  const repair = possible.find(([left]) => world.rack.some(tile => tile.part === left));
+  if (repair) {
+    const [left, right] = repair;
+    const first = world.rack.findIndex(tile => tile.part === left);
+    const second = first === world.rack.length - 1 ? first - 1 : world.rack.length - 1;
+    world.rack[second] = { part: right, fresh };
     return;
   }
 
-  const firstIndex = round.selected;
-  const first = round.rack[firstIndex].part;
-  const second = round.rack[index].part;
-  const pair = first + ' + ' + second;
-  const word = wordByPair.get(first + ' ' + second);
-  round.selected = null;
-  round.attempted = [first, second];
+  // A rack can contain only suffixes or leads whose words are all spent.
+  const [left, right] = possible[Math.floor(world.random() * possible.length)];
+  world.rack.splice(-2, 2, { part: left, fresh }, { part: right, fresh });
+}
 
-  if (!word || round.words.has(word)) {
-    round.chain = 0;
-    round.misses++;
-    if (word) {
-      feedback(round, 'bad', 'Already forged', word + ' is in your journal. Find a new word.');
+function announce(world, tone, title, detail) {
+  world.notice = { tone, title, detail, birth: world.elapsed };
+}
+
+function addScore(world, points) {
+  world.score += points;
+  world.best = Math.max(world.best, world.score);
+}
+
+export function clearSelection(world) {
+  if (world.screen === 'play') world.selected = null;
+}
+
+export function choose(world, slot) {
+  if (world.screen !== 'play' || !Number.isInteger(slot) || !world.rack[slot]) return;
+  const first = world.selected;
+  if (first === null || first === slot) {
+    world.lastPair = null;
+    world.selected = first === slot ? null : slot;
+    return;
+  }
+
+  const left = world.rack[first].part;
+  const right = world.rack[slot].part;
+  const word = wordFor(world, first, slot);
+  const duplicate = world.forged.has(word);
+  world.selected = null;
+  world.lastPair = [left, right];
+
+  if (!word || duplicate) {
+    world.misses++;
+    world.chain = 0;
+    if (duplicate) {
+      announce(world, 'bad', 'Already forged', word + ' is in your journal. Find a new word.');
     } else {
-      feedback(round, 'bad', 'Not a word', pair + ' forged nothing. Try another pair.');
+      announce(world, 'bad', 'Not a word', left + ' + ' + right + ' forged nothing. Try another pair.');
     }
     return;
   }
 
-  const points = word.length * LETTER_POINTS + round.chain * CHAIN_POINTS;
-  addScore(round, points);
-  round.chain++;
-  round.bestChain = Math.max(round.bestChain, round.chain);
-  round.words.add(word);
-  round.log.unshift({ word, points, number: round.words.size });
-  round.floats.push({ points, tick: round.played });
-  feedback(round, 'good', word, pair + '  ·  ' + word.length + ' letters  ·  Chain ' + round.chain);
-  round.rack = round.rack.filter((_, slot) => slot !== firstIndex && slot !== index);
-  refillRack(round);
+  const points = RULE.points * (word.length + world.chain);
+  world.chain++;
+  world.bestChain = Math.max(world.chain, world.bestChain);
+  world.forged.add(word);
+  world.journal.unshift({ word, points, number: world.forged.size });
+  addScore(world, points);
+  announce(world, 'good', word, left + ' + ' + right + '  ·  ' + word.length + ' letters  ·  chain ' + world.chain);
+  world.flying.push({ points, birth: world.elapsed });
+  for (const index of [first, slot].sort((a, b) => b - a)) world.rack.splice(index, 1);
+  fillRack(world);
 
-  if (round.words.size === TARGET) {
-    round.screen = 'win';
-    round.bonus = TIME_POINTS * Math.floor(round.ticks / HZ);
-    addScore(round, round.bonus);
-    feedback(round, 'win', 'Round complete', '12 words forged  ·  +' + round.bonus + ' time bonus');
+  if (world.forged.size === RULE.goal) {
+    const bonus = Math.floor(world.ticks / RULE.rate) * RULE.bonus;
+    addScore(world, bonus);
+    world.screen = 'win';
+    announce(world, 'good', 'Round complete', '12 words forged  ·  +' + bonus + ' time bonus');
   }
 }
 
-export function redeal(round) {
-  if (round.screen !== 'play') return;
-  round.rack = [];
-  refillRack(round);
-  clearSelection(round);
-  feedback(round, 'deal', 'New rack dealt', 'Fresh parts dealt  ·  5 seconds deducted');
-  spendTime(round, RACK_COST * HZ);
+export function redeal(world) {
+  if (world.screen !== 'play') return;
+  world.selected = null;
+  world.lastPair = null;
+  world.rack = [];
+  fillRack(world);
+  world.ticks = Math.max(0, world.ticks - RULE.dealCost * RULE.rate);
+  announce(world, 'neutral', 'New rack dealt', 'Fresh word parts  ·  −5 seconds');
+  if (!world.ticks) world.screen = 'time';
 }
 
-function spendTime(round, ticks) {
-  round.ticks = Math.max(0, round.ticks - ticks);
-  if (round.ticks === 0) round.screen = 'timeout';
-}
-
-export function stepRound(round) {
-  if (round.screen !== 'play') return;
-  round.played++;
-  if (round.banner && round.played - round.banner.tick >= BANNER_SECONDS * HZ) {
-    round.banner = null;
-    round.attempted = null;
+export function tick(world) {
+  if (world.screen !== 'play') return;
+  world.elapsed++;
+  world.ticks--;
+  if (world.notice && world.elapsed - world.notice.birth >= RULE.notice) {
+    world.notice = null;
+    world.lastPair = null;
   }
-  round.floats = round.floats.filter(item => round.played - item.tick < FLOAT_SECONDS * HZ);
-  spendTime(round, 1);
+  world.flying = world.flying.filter(item => world.elapsed - item.birth < RULE.fly);
+  if (!world.ticks) world.screen = 'time';
 }

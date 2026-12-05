@@ -1,95 +1,103 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readSync, readdirSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { buildDossier, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
+import { buildDossier } from './vendor/makefun-game.ts';
 
-const source = fileURLToPath(new URL('.', import.meta.url));
-const output = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const caps = {
-  text_max_bytes: 160 * 1024,
-  screenshots: { max: 4, max_bytes: 256 * 1024 },
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
-  game_max_bytes: 48 * 1024 * 1024,
+  game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
-} satisfies DossierCaps;
+};
 
-function checkGame(directory: string, reasons: string[]) {
-  if (!existsSync(directory) || !lstatSync(directory).isDirectory()) {
-    reasons.push('game/ is missing or is not a directory');
-    return;
-  }
-
+function listRefusals(output: string): string[] {
+  const issues: string[] = [];
+  const game = join(output, 'game');
+  const shots = join(output, 'screenshots');
   let entries = 0;
-  let bytes = 0;
-  function visit(relative: string) {
-    for (const name of readdirSync(join(directory, relative)).sort()) {
-      const path = relative ? relative + '/' + name : name;
-      const size = Buffer.byteLength(path);
-      if (size > caps.game_path_max_bytes) reasons.push('game/' + path + ' has a path of ' + size + ' bytes');
-      const info = lstatSync(join(directory, path));
+  let totalBytes = 0;
+
+  function inspect(folder: string, prefix = '') {
+    for (const name of readdirSync(folder).sort()) {
+      const relative = prefix + name;
+      const path = join(folder, name);
+      const stat = lstatSync(path);
       entries++;
-      if (info.isDirectory()) visit(path);
-      else if (info.isFile()) bytes += info.size;
-      else reasons.push('game/' + path + ' is neither a regular file nor a directory');
+      const pathBytes = Buffer.byteLength(relative);
+      if (pathBytes > caps.game_path_max_bytes) {
+        issues.push(`game/${relative} has a ${pathBytes}-byte path (limit ${caps.game_path_max_bytes})`);
+      }
+      if (stat.isDirectory()) inspect(path, relative + '/');
+      else if (stat.isFile()) totalBytes += stat.size;
+      else issues.push(`game/${relative} is neither a plain file nor a directory`);
     }
   }
-  visit('');
-  if (entries > caps.game_max_files) reasons.push('game/ has ' + entries + ' entries; maximum is ' + caps.game_max_files);
-  if (bytes > caps.game_max_bytes) reasons.push('game/ uses ' + bytes + ' bytes; maximum is ' + caps.game_max_bytes);
-  const page = lstatSync(join(directory, 'index.html'), { throwIfNoEntry: false });
-  if (!page?.isFile()) reasons.push('game/index.html is missing or is not a regular file');
-  else if (page.size > INDEX_HTML_MAX_BYTES) reasons.push('game/index.html exceeds 1 MiB');
-}
 
-function checkImages(directory: string, reasons: string[]) {
-  if (!existsSync(directory) || !lstatSync(directory).isDirectory()) {
-    reasons.push('screenshots/ is missing or is not a directory');
-    return;
+  if (!existsSync(game) || !lstatSync(game).isDirectory()) {
+    issues.push('game/ is missing or is not a directory');
+  } else {
+    inspect(game);
+    if (entries > caps.game_max_files) issues.push(`game/ has ${entries} entries (limit ${caps.game_max_files})`);
+    if (totalBytes > caps.game_max_bytes) issues.push(`game/ uses ${totalBytes} bytes (limit ${caps.game_max_bytes})`);
+    const page = join(game, 'index.html');
+    if (!existsSync(page) || !lstatSync(page).isFile()) issues.push('game/index.html is missing or is not a plain file');
+    else if (lstatSync(page).size > 1048576) issues.push('game/index.html exceeds 1 MiB');
   }
-  const files = readdirSync(directory, { withFileTypes: true })
-    .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
-    .map(entry => entry.name)
-    .sort();
-  if (!files.length) reasons.push('screenshots/ contains no images');
-  if (files.length > caps.screenshots.max) reasons.push('screenshots/ contains ' + files.length + ' images; maximum is 4');
-  for (const name of files) {
-    const relative = 'screenshots/' + name;
-    const path = join(directory, name);
-    const { size } = lstatSync(path);
-    if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name)) reasons.push(relative + ' has an invalid name');
-    if (size > caps.screenshots.max_bytes) reasons.push(relative + ' exceeds 256 KiB (' + size + ' bytes)');
-    const signature = Buffer.alloc(Math.min(size, 8));
-    const handle = openSync(path, 'r');
+
+  if (!existsSync(shots) || !lstatSync(shots).isDirectory()) {
+    issues.push('screenshots/ is missing or is not a directory');
+    return issues;
+  }
+
+  const images = readdirSync(shots, { withFileTypes: true })
+    .filter(item => item.isFile() && !item.name.startsWith('.'))
+    .map(item => item.name).sort();
+  if (images.length < 3 || images.length > caps.screenshots.max) {
+    issues.push(`screenshots/ holds ${images.length} images (expected 3 or 4)`);
+  }
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const jpeg = Buffer.from('ffd8ff', 'hex');
+  for (const name of images) {
+    const path = join(shots, name);
+    const size = lstatSync(path).size;
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(name)) {
+      issues.push(`screenshots/${name} has an invalid filename`);
+    }
+    if (size > caps.screenshots.max_bytes) {
+      issues.push(`screenshots/${name} is ${size} bytes (limit ${caps.screenshots.max_bytes})`);
+    }
+    // The signature fits in eight bytes even when the image exceeds the cap.
+    const header = Buffer.alloc(png.length);
+    const file = openSync(path, 'r');
+    let bytes: Buffer;
     try {
-      readSync(handle, signature, 0, signature.length, 0);
+      bytes = header.subarray(0, readSync(file, header, 0, header.length, 0));
     } finally {
-      closeSync(handle);
+      closeSync(file);
     }
-    const png = signature.toString('hex') === '89504e470d0a1a0a';
-    const jpeg = signature.subarray(0, 3).toString('hex') === 'ffd8ff';
-    if (!png && !jpeg) reasons.push(relative + ' is neither a PNG nor a JPEG');
+    if (!bytes.subarray(0, png.length).equals(png) && !bytes.subarray(0, jpeg.length).equals(jpeg)) {
+      issues.push(`screenshots/${name} has neither a PNG nor a JPEG signature`);
+    }
   }
+  return issues;
 }
 
+const destination = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 try {
-  mkdirSync(output, { recursive: true });
-  for (const name of ['game', 'screenshots']) {
-    const from = join(source, name);
-    if (existsSync(from)) cpSync(from, join(output, name), { recursive: true, verbatimSymlinks: true });
+  mkdirSync(destination, { recursive: true });
+  for (const folder of ['game', 'screenshots']) {
+    const source = join(import.meta.dirname, folder);
+    if (existsSync(source)) cpSync(source, join(destination, folder), { recursive: true });
   }
-  const dossier = buildDossier(output, caps);
-  writeFileSync(join(output, 'dossier.json'), dossier);
-  console.log('Wordforge dossier written (' + dossier.byteLength + ' bytes)');
+  const dossier = buildDossier(destination, caps);
+  writeFileSync(join(destination, 'dossier.json'), dossier);
+  console.log(`Wrote dossier.json (${dossier.byteLength} bytes)`);
 } catch (error) {
-  const reasons: string[] = [];
-  for (const [name, inspect] of [['game', checkGame], ['screenshots', checkImages]] as const) {
-    try {
-      inspect(join(output, name), reasons);
-    } catch (inspectionError) {
-      reasons.push('Could not finish inspecting ' + name + '/: ' + String(inspectionError));
-    }
+  try {
+    for (const issue of listRefusals(destination)) console.error(issue);
+  } catch (diagnosticError) {
+    console.error('Unable to inspect the output:', diagnosticError);
   }
-  for (const reason of reasons) console.error(reason);
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 }

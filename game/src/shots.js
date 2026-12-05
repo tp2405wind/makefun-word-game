@@ -1,38 +1,37 @@
-import { HZ, ROUND_SECONDS } from './config.js';
-import { chooseTile, createRound, findPair, stepRound } from './world.js';
+import { RULE } from './config.js';
+import { availablePair, choose, createRound, tick } from './world.js';
 
-export const shotNames = ['start', 'play', 'forge', 'end'];
+export const SHOTS = ['start', 'play', 'forge', 'end'];
 
-function forgePair(round) {
-  const pair = findPair(round);
-  if (!pair) throw new Error('The rack has no available word');
-  for (const position of pair) chooseTile(round, position);
+function advance(world, ticks) {
+  for (let step = 0; step < ticks && world.screen === 'play'; step++) tick(world);
 }
 
-function advance(round, ticks) {
-  for (let tick = 0; tick < ticks; tick++) stepRound(round);
+function forge(world) {
+  const pair = availablePair(world);
+  if (!pair) throw new Error('The screenshot player has no playable pair');
+  choose(world, pair[0]);
+  choose(world, pair[1]);
 }
 
 export function stageShot(name, seed) {
-  const round = createRound(seed, 0, name === 'start' ? 'title' : 'play');
-  if (name === 'forge') {
-    forgePair(round);
-    advance(round, 12);
-  }
+  const world = createRound(seed, 0, name === 'start' ? 'title' : 'play');
   if (name === 'play') {
-    const mark = 25 * HZ;
-    while (round.played < mark) {
-      forgePair(round);
-      advance(round, Math.min(3.2 * HZ, mark - round.played));
+    const target = 25 * RULE.rate;
+    while (world.elapsed < target && world.screen === 'play') {
+      forge(world);
+      advance(world, Math.min(target - world.elapsed, 3.2 * RULE.rate));
     }
-    forgePair(round);
-    advance(round, 0.4 * HZ);
-  }
-  if (name === 'end') {
-    while (round.screen === 'play' && round.played < ROUND_SECONDS * HZ) {
-      forgePair(round);
-      advance(round, 0.8 * HZ);
+    forge(world);
+    advance(world, 0.4 * RULE.rate);
+  } else if (name === 'forge') {
+    forge(world);
+    advance(world, 12);
+  } else if (name === 'end') {
+    while (world.screen === 'play') {
+      forge(world);
+      advance(world, 0.8 * RULE.rate);
     }
   }
-  return round;
+  return world;
 }

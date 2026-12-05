@@ -1,56 +1,51 @@
-import { dealLayout, rackLayout, RACK_SIZE } from './config.js';
+import { BOARD, FIELD } from './config.js';
 
-function inside(x, y, box) {
-  return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+export function tileBox(index, selected) {
+  const { x, y, w, h, gap, lift } = BOARD.rack;
+  return { x: x + index * (w + gap), y: y - (selected ? lift : 0), w, h };
 }
 
-export function tileBounds(index, selected) {
-  return {
-    ...rackLayout,
-    x: rackLayout.x + index * (rackLayout.width + rackLayout.gap),
-    y: rackLayout.y - (selected ? rackLayout.lift : 0),
-  };
+function contains(box, x, y) {
+  return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
 }
 
-export function bindInput(canvas, getRound, viewport, dispatch) {
+export function bindInput(canvas, current, act) {
+  const commands = new Map([
+    [' ', 'start'], ['enter', 'start'], ['backspace', 'clear'],
+    ['n', 'deal'], ['p', 'pause'], ['escape', 'pause'],
+  ]);
   window.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key.toLowerCase();
-    let action;
-    if (key === ' ' || key === 'enter') action = { type: 'start' };
-    if (key === 'p' || key === 'escape') action = { type: 'pause' };
-    if (key === 'n') action = { type: 'deal' };
-    if (key === 'backspace') action = { type: 'clear' };
-    if (/^[1-8]$/.test(key)) action = { type: 'tile', index: Number(key) - 1 };
-    if (!action) return;
+    const number = /^[1-8]$/.test(key);
+    const command = number ? 'tile' : commands.get(key);
+    if (!command || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    if (!event.repeat) dispatch(action);
+    if (!event.repeat) act(command, Number(key) - 1);
   });
 
-  canvas.addEventListener('click', event => {
-    const round = getRound();
-    if (['title', 'win', 'timeout'].includes(round.screen)) {
-      dispatch({ type: 'start' });
-      return;
-    }
-    if (round.screen !== 'play') return;
-    const view = viewport();
-    const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left - view.x) / view.scale;
-    const y = (event.clientY - rect.top - view.y) / view.scale;
-    if (inside(x, y, dealLayout)) {
-      dispatch({ type: 'deal' });
-      return;
-    }
-    for (let index = 0; index < RACK_SIZE; index++) {
-      if (inside(x, y, tileBounds(index, round.selected === index))) {
-        dispatch({ type: 'tile', index });
-        return;
-      }
-    }
-  });
+  function hit(event) {
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * FIELD.width / bounds.width;
+    const y = (event.clientY - bounds.top) * FIELD.height / bounds.height;
+    const world = current();
+    const tile = world.rack.findIndex((_, index) => contains(tileBox(index, index === world.selected), x, y)
+      || (index === world.selected && contains(tileBox(index, false), x, y)));
+    return { tile, deal: contains(BOARD.deal, x, y) };
+  }
 
+  window.addEventListener('click', event => {
+    const { screen } = current();
+    if (screen === 'paused') return act('pause');
+    if (screen !== 'play') return act('start');
+    const { tile, deal } = hit(event);
+    if (deal) act('deal');
+    else if (tile >= 0) act('tile', tile);
+  });
+  canvas.addEventListener('pointermove', event => {
+    const { tile, deal } = hit(event);
+    canvas.style.cursor = current().screen !== 'play' || deal || tile >= 0 ? 'pointer' : 'default';
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) dispatch({ type: 'hide' });
+    if (document.hidden && current().screen === 'play') act('pause');
   });
 }
